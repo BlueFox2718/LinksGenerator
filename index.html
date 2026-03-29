@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<title>Accès sécurisé</title>
+<style>
+
+<link href="https://fonts.googleapis.com/css2?family=Orbitron&display=swap" rel="stylesheet">
+    body {
+        font-family: Arial, sans-serif;
+        background: #f5f5f5;
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        height: 100vh;
+    }
+    .container {
+        background: white;
+        padding: 30px;
+        border-radius: 10px;
+        box-shadow: 0 0 10px rgba(0,0,0,0.1);
+        text-align: center;
+    }
+    input {
+        padding: 10px;
+        margin-bottom: 10px;
+        width: 100%;
+    }
+    button {
+        padding: 10px 20px;
+        cursor: pointer;
+    }
+    #message {
+        margin-top: 15px;
+        color: red;
+    }
+	.access-btn {
+    background: white;
+    color: #0088FF;
+    border: 2px solid #0088FF;
+    border-radius: 10px;
+    font-family: 'Orbitron', sans-serif;
+    padding: 12px 20px;
+    cursor: pointer;
+    margin-top: 10px;
+    transition: 0.2s;
+	}
+	.access-btn:hover {
+		background: #0088FF;
+		color: white;
+	}
+</style>
+</head>
+<body>
+
+<div class="container">
+    <h2>Entrer le mot de passe</h2>
+    <input type="password" id="password" placeholder="Mot de passe">
+    <br>
+    <button onclick="checkPassword()">Valider</button>
+    <div id="result"></div>
+    <div id="message"></div>
+</div>
+
+<script>
+// Hash attendu
+const expectedHash = "f585405bb9f4fb56f36f21ec78278f1ea817a03e3522879430be7145b3cc0091";
+
+// Message chiffré (Base64)
+const encryptedMessage = "V01Ob/hIkkune+/MPTCDD2VDnoTI6ZSuzCNwxdw6ntMMu7bwRrhVAMI8SanKhzrad+RuqQ4CuhvvuA==";
+
+// Utilitaires
+function buf2hex(buffer) {
+    return [...new Uint8Array(buffer)]
+        .map(x => x.toString(16).padStart(2, '0'))
+        .join('');
+}
+
+function base64ToArrayBuffer(base64) {
+    const binary = atob(base64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+        bytes[i] = binary.charCodeAt(i);
+    }
+    return bytes;
+}
+
+// SHA-256
+async function sha256(str) {
+    const buffer = new TextEncoder().encode(str);
+    const hash = await crypto.subtle.digest("SHA-256", buffer);
+    return buf2hex(hash);
+}
+
+// Déchiffrement AES-256 (hypothèse: AES-GCM avec IV fixe pour démo)
+async function decryptAES(password, data) {
+    try {
+        const enc = new TextEncoder();
+
+        // Dérivation clé (simple, démo)
+        const keyMaterial = await crypto.subtle.importKey(
+            "raw", enc.encode(password), { name: "PBKDF2" }, false, ["deriveKey"]
+        );
+
+        const key = await crypto.subtle.deriveKey(
+            {
+                name: "PBKDF2",
+                salt: enc.encode("salt"),
+                iterations: 100000,
+                hash: "SHA-256"
+            },
+            keyMaterial,
+            { name: "AES-GCM", length: 256 },
+            false,
+            ["decrypt"]
+        );
+
+        const iv = new Uint8Array(12);
+        const decrypted = await crypto.subtle.decrypt(
+            { name: "AES-GCM", iv: iv },
+            key,
+            data
+        );
+
+        return new TextDecoder().decode(decrypted);
+    } catch (e) {
+        return null;
+    }
+}
+
+// Fonction principale
+async function checkPassword() {
+    const pwdtotal = document.getElementById("password").value;
+	const pwd = pwdtotal.slice(0, 7);
+	const checksum = pwdtotal.slice(7);
+	const check = /^\d+$/.test(checksum) && Number(checksum) % 23 === 2;
+    const messageDiv = document.getElementById("message");
+    const resultDiv = document.getElementById("result");
+
+    messageDiv.textContent = "";
+    resultDiv.innerHTML = "";
+
+    const hash = await sha256(pwd);
+
+    if (hash === expectedHash && check) {
+        const encryptedData = base64ToArrayBuffer(encryptedMessage);
+
+        const decrypted = await decryptAES(pwd, encryptedData);
+
+        if (decrypted) {
+            const btn = document.createElement("button");
+			btn.className = "access-btn";
+            btn.textContent = "Cliquer pour accéder à Profoto";
+            btn.onclick = () => window.location.href = decrypted;
+            resultDiv.appendChild(btn);
+        } else {
+            messageDiv.textContent = "Erreur de déchiffrement";
+        }
+
+    } else {
+        messageDiv.textContent = "Mot de passe incorrect";
+    }
+}
+</script>
+
+</body>
+</html>
